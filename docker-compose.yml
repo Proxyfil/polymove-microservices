@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: polytech-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-polytech}"
+      POSTGRES_USER: "${POSTGRES_USER:-polytech}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-password}"
+      POSTGRES_HOST: "${POSTGRES_HOST:-polytech-postgres}"
+      POSTGRES_PORT: "${POSTGRES_PORT:-5432}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks:
+      - polymove-network
+
+  polytech-service:
+    container_name: polytech-service
+    restart: unless-stopped
+    depends_on: 
+      - postgres
+    build:
+      context: polytech
+      dockerfile: Dockerfile
+    networks:
+      - polymove-network
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-polytech}"
+      POSTGRES_USER: "${POSTGRES_USER:-polytech}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-password}"
+      POSTGRES_HOST: "${POSTGRES_HOST:-polytech-postgres}"
+      POSTGRES_PORT: "${POSTGRES_PORT:-5432}"
+
+volumes:
+  postgres_data:
+
+networks:
+  polymove-network:
+    external: false
