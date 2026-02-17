@@ -35,8 +35,38 @@ services:
       POSTGRES_HOST: "${POSTGRES_HOST:-polytech-postgres}"
       POSTGRES_PORT: "${POSTGRES_PORT:-5432}"
 
+  mongodb:
+    image: mongo:7-jammy
+    container_name: erasmumu-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_DATABASE: erasmumu
+    volumes:
+      - mongodb_data:/data/db
+    ports:
+      - "127.0.0.1:27017:27017"
+    networks:
+      - polymove-network
+
+  erasmumu-service:
+    container_name: erasmumu-service
+    restart: unless-stopped
+    depends_on:
+      - mongodb
+    build:
+      context: erasmumu
+      dockerfile: Dockerfile
+    networks:
+      - polymove-network
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      MONGODB_URI: "mongodb://mongodb:27017"
+      PORT: "8080"
+
 volumes:
   postgres_data:
+  mongodb_data:
 
 networks:
   polymove-network:
