@@ -76,7 +76,60 @@ def get_student(id: int):
             return {"error": "Student not found"}
     except Exception as e:
         return {"error": str(e)}
-    
+
+@app.put("/student/{id}")
+def update_student(id: int, student: student_dto.UpdateStudentDto):
+    """Update the fields of a student"""
+    try:
+        cursor = connection.cursor()
+        
+        # Build dynamic update query based on provided fields
+        update_fields = []
+        values = []
+        
+        if student.name is not None:
+            update_fields.append("name = %s")
+            values.append(student.name)
+        
+        if student.firstname is not None:
+            update_fields.append("firstname = %s")
+            values.append(student.firstname)
+        
+        if student.domain is not None:
+            update_fields.append("domain = %s")
+            values.append(student.domain)
+        
+        if not update_fields:
+            return {"error": "No fields to update"}
+        
+        # Add id to values for WHERE clause
+        values.append(id)
+        
+        query = f"UPDATE students SET {', '.join(update_fields)} WHERE id = %s"
+        cursor.execute(query, values)
+        connection.commit()
+        
+        if cursor.rowcount == 0:
+            return {"error": "Student not found"}
+        
+        return {"message": "Student updated successfully", "student_id": id}
+    except Exception as e:
+        return {"error": str(e)}
+
+@app.delete("/student/{id}")
+def delete_student(id: int):
+    """Delete a student"""
+    try:
+        cursor = connection.cursor()
+        cursor.execute("DELETE FROM students WHERE id = %s", (id,))
+        connection.commit()
+        
+        if cursor.rowcount == 0:
+            return {"error": "Student not found"}
+        
+        return {"message": "Student deleted successfully", "student_id": id}
+    except Exception as e:
+        return {"error": str(e)}
 
 
 
