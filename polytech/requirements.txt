@@ -3,5 +3,8 @@ uvicorn[standard]==0.27.0
 pydantic==2.5.3
 psycopg2
 httpx==0.26.0
+<<<<<<< HEAD
 grpcio==1.60.0
 grpcio-tools==1.60.0
+=======
+>>>>>>> 50dfcb0 (feat(polytech): Implemented communication between services)

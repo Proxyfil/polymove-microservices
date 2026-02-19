@@ -4,7 +4,10 @@ import os
 import httpx
 from dto import student as student_dto
 from dto import internship as internship_dto
+<<<<<<< HEAD
 from dto import news as news_dto
+=======
+>>>>>>> 50dfcb0 (feat(polytech): Implemented communication between services)
 from models import student
 from clients.mi8_client import MI8Client
 
@@ -242,6 +245,7 @@ def get_internship(id: int):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+<<<<<<< HEAD
 
 # MI8 News endpoints
 @app.get("/news")
@@ -283,6 +287,8 @@ def create_news(news: news_dto.CreateNewsDto):
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
 
+=======
+>>>>>>> 50dfcb0 (feat(polytech): Implemented communication between services)
 
 if __name__ == "__main__":
     import uvicorn
