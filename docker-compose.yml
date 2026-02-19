@@ -34,6 +34,7 @@ services:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-password}"
       POSTGRES_HOST: "${POSTGRES_HOST:-polytech-postgres}"
       POSTGRES_PORT: "${POSTGRES_PORT:-5432}"
+      ERASMUMU_URL: "http://erasmumu-service:8080"
 
   mongodb:
     image: mongo:7-jammy
