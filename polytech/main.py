@@ -1,19 +1,35 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 import psycopg2
 import os
+import httpx
 from dto import student as student_dto
+from dto import internship as internship_dto
 from models import student
 
 global connection
 
 def init_db(connection):
     """Initialize the database connection and create tables if they don't exist"""
-    connection.cursor().execute("""CREATE TABLE IF NOT EXISTS students (
+    cursor = connection.cursor()
+    
+    # Create students table
+    cursor.execute("""CREATE TABLE IF NOT EXISTS students (
         id SERIAL PRIMARY KEY,
         name VARCHAR(255) NOT NULL,
         firstname VARCHAR(255) NOT NULL,
         domain VARCHAR(255) NOT NULL
     )""")
+    
+    # Create internships table
+    cursor.execute("""CREATE TABLE IF NOT EXISTS internships (
+        id SERIAL PRIMARY KEY,
+        student_id INTEGER NOT NULL,
+        offer_id VARCHAR(255) NOT NULL,
+        status VARCHAR(50) NOT NULL,
+        message TEXT,
+        FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+    )""")
+    
     connection.commit()
 
 try:
@@ -131,6 +147,98 @@ def delete_student(id: int):
     except Exception as e:
         return {"error": str(e)}
 
+
+# Internship endpoints
+@app.post("/internship")
+async def create_internship(request: internship_dto.CreateInternshipDto):
+    """Register a student for an internship"""
+    try:
+        # 1. Validate student exists
+        cursor = connection.cursor()
+        cursor.execute("SELECT id, domain FROM students WHERE id = %s", (request.student_id,))
+        student = cursor.fetchone()
+        
+        if not student:
+            raise HTTPException(status_code=404, detail="Student not found")
+        
+        student_id, student_domain = student
+        
+        # 2. Fetch offer from Erasmumu service
+        erasmumu_url = os.getenv("ERASMUMU_URL", "http://erasmumu-service:8080")
+        
+        async with httpx.AsyncClient() as client:
+            try:
+                response = await client.get(f"{erasmumu_url}/offer/{request.offer_id}")
+                
+                if response.status_code == 404:
+                    raise HTTPException(status_code=404, detail="Offer not found")
+                
+                if response.status_code != 200:
+                    raise HTTPException(status_code=500, detail="Failed to fetch offer from Erasmumu")
+                
+                offer = response.json()
+            except httpx.RequestError as e:
+                raise HTTPException(status_code=503, detail=f"Could not connect to Erasmumu service: {str(e)}")
+        
+        # 3. Validate domain match
+        status = "rejected"
+        message = ""
+        
+        if student_domain.lower() == offer.get("domain", "").lower():
+            status = "approved"
+            message = f"Registration approved: Student's domain ({student_domain}) matches the offer's domain ({offer.get('domain')})"
+        else:
+            status = "rejected"
+            message = f"Registration rejected: Student's domain ({student_domain}) does not match the offer's required domain ({offer.get('domain')})"
+        
+        # 4. Save internship registration
+        cursor.execute(
+            "INSERT INTO internships (student_id, offer_id, status, message) VALUES (%s, %s, %s, %s) RETURNING id",
+            (request.student_id, request.offer_id, status, message)
+        )
+        internship_id = cursor.fetchone()[0]
+        connection.commit()
+        
+        return internship_dto.InternshipResponseDto(
+            id=internship_id,
+            student_id=request.student_id,
+            offer_id=request.offer_id,
+            status=status,
+            message=message
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/internship/{id}")
+def get_internship(id: int):
+    """Retrieve the status of a registration"""
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT id, student_id, offer_id, status, message FROM internships WHERE id = %s",
+            (id,)
+        )
+        internship = cursor.fetchone()
+        
+        if not internship:
+            raise HTTPException(status_code=404, detail="Internship registration not found")
+        
+        return internship_dto.InternshipResponseDto(
+            id=internship[0],
+            student_id=internship[1],
+            offer_id=internship[2],
+            status=internship[3],
+            message=internship[4]
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 if __name__ == "__main__":
