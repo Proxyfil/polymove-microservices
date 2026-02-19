@@ -4,7 +4,9 @@ import os
 import httpx
 from dto import student as student_dto
 from dto import internship as internship_dto
+from dto import news as news_dto
 from models import student
+from clients.mi8_client import MI8Client
 
 global connection
 
@@ -239,6 +241,47 @@ def get_internship(id: int):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# MI8 News endpoints
+@app.get("/news")
+def get_latest_news(limit: int = 10):
+    """Get latest news from MI8 service"""
+    try:
+        with MI8Client() as client:
+            news = client.get_latest_news(limit=limit)
+            return {"news": news, "count": len(news)}
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
+
+
+@app.get("/news/city/{city}")
+def get_news_by_city(city: str, limit: int = 10):
+    """Get latest news for a specific city from MI8 service"""
+    try:
+        with MI8Client() as client:
+            news = client.get_latest_news_in_city(city=city, limit=limit)
+            return {"city": city, "news": news, "count": len(news)}
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
+
+
+@app.post("/news")
+def create_news(news: news_dto.CreateNewsDto):
+    """Create a new news item in MI8 service"""
+    try:
+        with MI8Client() as client:
+            result = client.create_news(
+                name=news.name,
+                source=news.source,
+                date=news.date,
+                tags=news.tags,
+                city=news.city,
+                country=news.country
+            )
+            return result
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
 
 
 if __name__ == "__main__":

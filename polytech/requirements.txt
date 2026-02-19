@@ -3,3 +3,5 @@ uvicorn[standard]==0.27.0
 pydantic==2.5.3
 psycopg2
 httpx==0.26.0
+grpcio==1.60.0
+grpcio-tools==1.60.0
