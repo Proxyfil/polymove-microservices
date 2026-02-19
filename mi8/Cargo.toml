@@ -1,0 +1,13 @@
+[package]
+name = "mi8"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1.42", features = ["macros", "rt-multi-thread"] }
+tonic = "0.12"
+prost = "0.13"
+chrono = { version = "0.4", features = ["serde"] }
+
+[build-dependencies]
+tonic-build = "0.12"
