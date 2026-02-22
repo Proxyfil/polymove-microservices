@@ -128,6 +128,70 @@ class MI8Client:
             "message": response.message
         }
     
+    def get_city_score(self, city: str) -> Optional[dict]:
+        """
+        Get the score for a specific city from MI8
+        
+        Args:
+            city: City name
+            
+        Returns:
+            City score as a dictionary or None if not found
+        """
+        if not self.stub:
+            self.connect()
+        
+        try:
+            request = news_pb2.GetCityScoreRequest(city=city)
+            response = self.stub.GetCityScore(request)
+            
+            if response.score:
+                return {
+                    "city": response.score.city,
+                    "country": response.score.country,
+                    "safety": response.score.safety,
+                    "economy": response.score.economy,
+                    "quality_of_life": response.score.quality_of_life,
+                    "culture": response.score.culture,
+                    "last_updated": response.score.last_updated
+                }
+            return None
+        except grpc.RpcError as e:
+            if e.code() == grpc.StatusCode.NOT_FOUND:
+                return None
+            raise
+    
+    def get_top_cities(self, limit: int = 10) -> List[dict]:
+        """
+        Get the top cities by score from MI8
+        
+        Args:
+            limit: Maximum number of cities to retrieve
+            
+        Returns:
+            List of city scores as dictionaries
+        """
+        if not self.stub:
+            self.connect()
+        
+        request = news_pb2.GetTopCitiesRequest(limit=limit)
+        response = self.stub.GetTopCities(request)
+        
+        # Convert protobuf response to list of dicts
+        cities = []
+        for city_score in response.cities:
+            cities.append({
+                "city": city_score.city,
+                "country": city_score.country,
+                "safety": city_score.safety,
+                "economy": city_score.economy,
+                "quality_of_life": city_score.quality_of_life,
+                "culture": city_score.culture,
+                "last_updated": city_score.last_updated
+            })
+        
+        return cities
+    
     def __enter__(self):
         """Context manager entry"""
         self.connect()

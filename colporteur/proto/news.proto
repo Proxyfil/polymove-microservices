@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package news;
+
+// News message definition
+message News {
+    string name = 1;
+    string source = 2;
+    string date = 3;  // ISO 8601 timestamp
+    repeated string tags = 4;
+    string city = 5;
+    string country = 6;
+}
+
+// Request to get latest news with a limit
+message GetLatestNewsRequest {
+    int32 limit = 1;
+}
+
+// Request to get latest news in a specific city
+message GetLatestNewsInCityRequest {
+    string city = 1;
+    int32 limit = 2;
+}
+
+// Response containing a list of news
+message NewsListResponse {
+    repeated News news = 1;
+}
+
+// Request to create a new news item
+message CreateNewsRequest {
+    News news = 1;
+}
+
+// Response after creating news
+message CreateNewsResponse {
+    bool success = 1;
+    string message = 2;
+}
+
+// City score message
+message CityScore {
+    string city = 1;
+    string country = 2;
+    int32 safety = 3;
+    int32 economy = 4;
+    int32 quality_of_life = 5;
+    int32 culture = 6;
+    string last_updated = 7;
+}
+
+// Request to get city score
+message GetCityScoreRequest {
+    string city = 1;
+}
+
+// Response containing city score
+message GetCityScoreResponse {
+    CityScore score = 1;
+}
+
+// Request to get top cities
+message GetTopCitiesRequest {
+    int32 limit = 1;
+}
+
+// Response containing list of city scores
+message GetTopCitiesResponse {
+    repeated CityScore cities = 1;
+}
+
+// NewsService definition
+service NewsService {
+    rpc GetLatestNews(GetLatestNewsRequest) returns (NewsListResponse);
+    rpc GetLatestNewsInCity(GetLatestNewsInCityRequest) returns (NewsListResponse);
+    rpc CreateNews(CreateNewsRequest) returns (CreateNewsResponse);
+    rpc GetCityScore(GetCityScoreRequest) returns (GetCityScoreResponse);
+    rpc GetTopCities(GetTopCitiesRequest) returns (GetTopCitiesResponse);
+}

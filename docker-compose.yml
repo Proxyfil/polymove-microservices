@@ -70,6 +70,8 @@ services:
   mi8-service:
     container_name: mi8-service
     restart: unless-stopped
+    depends_on:
+      - redis
     build:
       context: mi8
       dockerfile: Dockerfile
@@ -79,10 +81,37 @@ services:
       - "127.0.0.1:50051:50051"
     environment:
       PORT: "50051"
+      REDIS_URL: "redis://redis:6379"
+
+  redis:
+    container_name: mi8-redis
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks:
+      - polymove-network
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+
+  colporteur:
+    container_name: colporteur
+    build:
+      context: colporteur
+      dockerfile: Dockerfile
+    networks:
+      - polymove-network
+    environment:
+      MI8_HOST: "mi8-service:50051"
+    depends_on:
+      - mi8-service
+    profiles:
+      - tools  # Only run when explicitly specified
 
 volumes:
   postgres_data:
   mongodb_data:
+  redis_data:
 
 networks:
   polymove-network:

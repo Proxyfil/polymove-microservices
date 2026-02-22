@@ -284,6 +284,32 @@ def create_news(news: news_dto.CreateNewsDto):
         raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
 
 
+@app.get("/city-score/{city}")
+def get_city_score(city: str):
+    """Get the score for a specific city from MI8 service"""
+    try:
+        with MI8Client() as client:
+            score = client.get_city_score(city=city)
+            if score is None:
+                raise HTTPException(status_code=404, detail=f"No score found for city: {city}")
+            return score
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
+
+
+@app.get("/top-cities")
+def get_top_cities(limit: int = 10):
+    """Get the top cities by score from MI8 service"""
+    try:
+        with MI8Client() as client:
+            cities = client.get_top_cities(limit=limit)
+            return {"cities": cities, "count": len(cities)}
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8080)

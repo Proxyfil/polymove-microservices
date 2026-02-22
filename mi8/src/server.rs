@@ -2,8 +2,9 @@ use tonic::{Request, Response, Status};
 
 use crate::proto::news::news_service_server::NewsService;
 use crate::proto::news::{
-    CreateNewsRequest, CreateNewsResponse, GetLatestNewsInCityRequest, GetLatestNewsRequest,
-    NewsListResponse,
+    CreateNewsRequest, CreateNewsResponse, GetCityScoreRequest, GetCityScoreResponse,
+    GetLatestNewsInCityRequest, GetLatestNewsRequest, GetTopCitiesRequest,
+    GetTopCitiesResponse, NewsListResponse,
 };
 use crate::repository::NewsRepository;
 
@@ -82,5 +83,36 @@ impl<R: NewsRepository + 'static> NewsService for NewsServiceImpl<R> {
         } else {
             Err(Status::invalid_argument("News data is required"))
         }
+    }
+    
+    async fn get_city_score(
+        &self,
+        request: Request<GetCityScoreRequest>,
+    ) -> Result<Response<GetCityScoreResponse>, Status> {
+        let req = request.into_inner();
+        
+        if req.city.is_empty() {
+            return Err(Status::invalid_argument("City cannot be empty"));
+        }
+        
+        match self.repository.get_city_score(&req.city) {
+            Some(score) => Ok(Response::new(GetCityScoreResponse { score: Some(score) })),
+            None => Err(Status::not_found(format!("No score found for city: {}", req.city))),
+        }
+    }
+    
+    async fn get_top_cities(
+        &self,
+        request: Request<GetTopCitiesRequest>,
+    ) -> Result<Response<GetTopCitiesResponse>, Status> {
+        let req = request.into_inner();
+        let limit = if req.limit <= 0 {
+            10 // Default limit
+        } else {
+            req.limit as usize
+        };
+        
+        let cities = self.repository.get_top_cities(limit);
+        Ok(Response::new(GetTopCitiesResponse { cities }))
     }
 }

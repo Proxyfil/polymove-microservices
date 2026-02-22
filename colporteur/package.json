@@ -1,0 +1,27 @@
+{
+  "name": "colporteur",
+  "version": "1.0.0",
+  "description": "News feeding script for MI8 gRPC service",
+  "main": "dist/colporteur.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/colporteur.js",
+    "dev": "ts-node colporteur.ts"
+  },
+  "keywords": [
+    "grpc",
+    "news",
+    "microservices"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@grpc/grpc-js": "^1.12.4",
+    "@grpc/proto-loader": "^0.7.15"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.3"
+  }
+}

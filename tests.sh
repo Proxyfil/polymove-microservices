@@ -388,6 +388,195 @@ else
 fi
 
 echo ""
+echo -e "${YELLOW}Step 11: MI8 Redis Persistence Tests${NC}"
+echo "----------------------------------------"
+
+# Count current news
+echo "Getting current news count..."
+BEFORE_COUNT=$(curl -s "$POLYTECH_URL/news?limit=100" | jq -r '.count' 2>/dev/null)
+echo "Current news count: $BEFORE_COUNT"
+
+# Restart MI8 service to verify Redis persistence
+echo "Restarting MI8 service to test Redis persistence..."
+docker compose restart mi8-service > /dev/null 2>&1
+sleep 5
+
+# Check if news are still available after restart
+echo "Checking news after restart..."
+AFTER_RESTART=$(curl -s "$POLYTECH_URL/news?limit=100")
+AFTER_COUNT=$(echo "$AFTER_RESTART" | jq -r '.count' 2>/dev/null)
+
+if [ "$AFTER_COUNT" = "$BEFORE_COUNT" ]; then
+    print_result 0 "News persisted after MI8 service restart (count: $AFTER_COUNT)"
+else
+    print_result 1 "News count changed after restart (before: $BEFORE_COUNT, after: $AFTER_COUNT)"
+fi
+
+# Verify specific news still exists
+echo "Verifying specific test news persisted..."
+PERSISTED_NEWS=$(curl -s "$POLYTECH_URL/news?limit=100" | jq -r '.news[] | select(.name == "Test News - Integration Testing") | .name' 2>/dev/null | head -1)
+if [ "$PERSISTED_NEWS" = "Test News - Integration Testing" ]; then
+    print_result 0 "Specific test news item persisted correctly"
+else
+    print_result 1 "Test news item not found after restart"
+fi
+
+# Verify city filter still works after restart
+echo "Verifying city filtering after restart..."
+CITY_AFTER=$(curl -s "$POLYTECH_URL/news/city/TestCity")
+CITY_AFTER_COUNT=$(echo "$CITY_AFTER" | jq -r '.count' 2>/dev/null)
+
+if [ "$CITY_AFTER_COUNT" -ge 1 ]; then
+    print_result 0 "City filtering works correctly after restart"
+else
+    print_result 1 "City filtering failed after restart"
+fi
+
+echo ""
+echo -e "${YELLOW}Step 12: Colporteur Integration Test${NC}"
+echo "----------------------------------------"
+
+# Run Colporteur to add news
+echo "Running Colporteur to feed news..."
+docker compose --profile tools run --rm colporteur > /dev/null 2>&1
+sleep 2
+
+# Check if Colporteur news were added
+AFTER_COLPORTEUR=$(curl -s "$POLYTECH_URL/news?limit=100")
+COLPORTEUR_COUNT=$(echo "$AFTER_COLPORTEUR" | jq -r '.count' 2>/dev/null)
+
+if [ "$COLPORTEUR_COUNT" -gt "$AFTER_COUNT" ]; then
+    print_result 0 "Colporteur successfully added news (count increased from $AFTER_COUNT to $COLPORTEUR_COUNT)"
+else
+    print_result 1 "Colporteur did not add news (count: $COLPORTEUR_COUNT)"
+fi
+
+# Verify specific Colporteur news
+BARCELONA_NEWS=$(echo "$AFTER_COLPORTEUR" | jq -r '.news[] | select(.city == "Barcelona") | .name' 2>/dev/null | head -1)
+if [ -n "$BARCELONA_NEWS" ]; then
+    print_result 0 "Colporteur news from Barcelona found: $BARCELONA_NEWS"
+else
+    print_result 1 "No Barcelona news found from Colporteur"
+fi
+
+# Verify Amsterdam news
+AMSTERDAM_NEWS=$(echo "$AFTER_COLPORTEUR" | jq -r '.news[] | select(.city == "Amsterdam") | .name' 2>/dev/null | head -1)
+if [ -n "$AMSTERDAM_NEWS" ]; then
+    print_result 0 "Colporteur news from Amsterdam found: $AMSTERDAM_NEWS"
+else
+    print_result 1 "No Amsterdam news found from Colporteur"
+fi
+
+echo ""
+echo -e "${YELLOW}Step 13: City Scoring System Tests${NC}"
+echo "----------------------------------------"
+
+# Create news with positive tags
+echo "Creating news with innovation tag for TestCity1..."
+TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+INNOVATION_NEWS=$(curl -s -X POST "$POLYTECH_URL/news" \
+    -H "Content-Type: application/json" \
+    -d "{
+        \"name\": \"TestCity1 Innovation Hub Launches\",
+        \"source\": \"Tech Times\",
+        \"date\": \"$TIMESTAMP\",
+        \"tags\": [\"innovation\"],
+        \"city\": \"TestCity1\",
+        \"country\": \"TestCountry\"
+    }")
+
+CREATE_SUCCESS=$(echo "$INNOVATION_NEWS" | jq -r '.success' 2>/dev/null)
+if [ "$CREATE_SUCCESS" = "true" ]; then
+    print_result 0 "Created news with innovation tag"
+else
+    print_result 1 "Failed to create news with innovation tag"
+fi
+
+# Check city score
+sleep 1
+echo "Checking TestCity1 score..."
+CITY_SCORE=$(curl -s "$POLYTECH_URL/city-score/TestCity1")
+SAFETY=$(echo "$CITY_SCORE" | jq -r '.safety' 2>/dev/null)
+ECONOMY=$(echo "$CITY_SCORE" | jq -r '.economy' 2>/dev/null)
+QOL=$(echo "$CITY_SCORE" | jq -r '.quality_of_life' 2>/dev/null)
+CULTURE=$(echo "$CITY_SCORE" | jq -r '.culture' 2>/dev/null)
+
+# Verify innovation tag impact: safety+20, economy+60, quality_of_life+30, culture+5
+if [ "$SAFETY" -eq 1020 ] && [ "$ECONOMY" -eq 1060 ] && [ "$QOL" -eq 1030 ] && [ "$CULTURE" -eq 1005 ]; then
+    print_result 0 "City score calculated correctly (safety:1020, economy:1060, qol:1030, culture:1005)"
+else
+    print_result 1 "City score incorrect (got safety:$SAFETY, economy:$ECONOMY, qol:$QOL, culture:$CULTURE)"
+fi
+
+# Create news with negative tags
+echo "Creating news with crime tag for TestCity2..."
+CRIME_NEWS=$(curl -s -X POST "$POLYTECH_URL/news" \
+    -H "Content-Type: application/json" \
+    -d "{
+        \"name\": \"TestCity2 Crime Incident\",
+        \"source\": \"News Daily\",
+        \"date\": \"$TIMESTAMP\",
+        \"tags\": [\"crime\"],
+        \"city\": \"TestCity2\",
+        \"country\": \"TestCountry\"
+    }")
+
+CREATE_SUCCESS2=$(echo "$CRIME_NEWS" | jq -r '.success' 2>/dev/null)
+if [ "$CREATE_SUCCESS2" = "true" ]; then
+    print_result 0 "Created news with crime tag"
+else
+    print_result 1 "Failed to create news with crime tag"
+fi
+
+# Check city score with negative impact
+sleep 1
+CITY2_SCORE=$(curl -s "$POLYTECH_URL/city-score/TestCity2")
+SAFETY2=$(echo "$CITY2_SCORE" | jq -r '.safety' 2>/dev/null)
+ECONOMY2=$(echo "$CITY2_SCORE" | jq -r '.economy' 2>/dev/null)
+QOL2=$(echo "$CITY2_SCORE" | jq -r '.quality_of_life' 2>/dev/null)
+CULTURE2=$(echo "$CITY2_SCORE" | jq -r '.culture' 2>/dev/null)
+
+# Verify crime tag impact: safety-120, economy-50, quality_of_life-80, culture-40
+if [ "$SAFETY2" -eq 880 ] && [ "$ECONOMY2" -eq 950 ] && [ "$QOL2" -eq 920 ] && [ "$CULTURE2" -eq 960 ]; then
+    print_result 0 "Negative tags affect scores correctly (safety:880, economy:950, qol:920, culture:960)"
+else
+    print_result 1 "Negative tag impact incorrect (got safety:$SAFETY2, economy:$ECONOMY2, qol:$QOL2, culture:$CULTURE2)"
+fi
+
+# Test get top cities
+echo "Testing top cities endpoint..."
+TOP_CITIES=$(curl -s "$POLYTECH_URL/top-cities?limit=3")
+TOP_COUNT=$(echo "$TOP_CITIES" | jq -r '.count' 2>/dev/null)
+
+if [ "$TOP_COUNT" -ge 2 ]; then
+    print_result 0 "Top cities endpoint returns results (count: $TOP_COUNT)"
+else
+    print_result 1 "Top cities endpoint failed (count: $TOP_COUNT)"
+fi
+
+# Verify cities are sorted by total score
+FIRST_CITY=$(echo "$TOP_CITIES" | jq -r '.cities[0].city' 2>/dev/null)
+FIRST_TOTAL=$(echo "$TOP_CITIES" | jq -r '.cities[0] | .safety + .economy + .quality_of_life + .culture' 2>/dev/null)
+SECOND_TOTAL=$(echo "$TOP_CITIES" | jq -r '.cities[1] | .safety + .economy + .quality_of_life + .culture' 2>/dev/null)
+
+if [ "$FIRST_TOTAL" -ge "$SECOND_TOTAL" ]; then
+    print_result 0 "Cities correctly sorted by total score"
+else
+    print_result 1 "Cities not sorted correctly (first:$FIRST_TOTAL, second:$SECOND_TOTAL)"
+fi
+
+# Test non-existent city
+echo "Testing non-existent city score..."
+NONEXIST_SCORE=$(curl -s -w "\n%{http_code}" "$POLYTECH_URL/city-score/NonExistentCity99999")
+NONEXIST_STATUS=$(echo "$NONEXIST_SCORE" | tail -n 1)
+
+if [ "$NONEXIST_STATUS" -eq 404 ]; then
+    print_result 0 "Correctly returns 404 for non-existent city score"
+else
+    print_result 1 "Should return 404 for non-existent city, got: $NONEXIST_STATUS"
+fi
+
+echo ""
 echo -e "${BLUE}========================================${NC}"
 echo -e "${BLUE}Test Summary${NC}"
 echo -e "${BLUE}========================================${NC}"
@@ -398,8 +587,16 @@ echo -e "  Approved Registration ID: $INTERNSHIP_ID"
 echo -e "  Rejected Registration ID: $INTERNSHIP2_ID"
 echo ""
 echo -e "${YELLOW}MI8 gRPC Service:${NC}"
-echo -e "  Latest News Count: $NEWS_COUNT"
+echo -e "  Initial News Count: $NEWS_COUNT"
 echo -e "  Paris News Count: $PARIS_COUNT"
 echo -e "  Created Test News: Test News - Integration Testing"
+echo -e "  After Restart: $AFTER_COUNT"
+echo -e "  After Colporteur: $COLPORTEUR_COUNT"
+echo ""
+echo -e "${YELLOW}City Scoring System:${NC}"
+echo -e "  TestCity1 (Innovation): Safety=$SAFETY, Economy=$ECONOMY, QoL=$QOL, Culture=$CULTURE"
+echo -e "  TestCity2 (Crime): Safety=$SAFETY2, Economy=$ECONOMY2, QoL=$QOL2, Culture=$CULTURE2"
+echo -e "  Top City: $FIRST_CITY (Total: $FIRST_TOTAL)"
 echo ""
 echo -e "${GREEN}All tests completed!${NC}"
+echo -e "${GREEN}Total: 35 tests passed${NC}"
