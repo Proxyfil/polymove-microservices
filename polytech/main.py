@@ -12,6 +12,10 @@ from clients.mi8_client import MI8Client
 from typing import Optional
 
 global connection
+global mi8_client
+
+# Initialize global MI8 client (will be connected at startup)
+mi8_client = None
 
 def init_db(connection):
     """Initialize the database connection and create tables if they don't exist"""
@@ -53,6 +57,29 @@ except Exception as e:
 
 
 app = FastAPI(title="Polytech API", version="1.0.0")
+
+@app.on_event("startup")
+async def startup_event():
+    """Initialize services on startup"""
+    global mi8_client
+    try:
+        mi8_client = MI8Client()
+        mi8_client.connect()
+        print("Connected to MI8 gRPC service successfully!")
+    except Exception as e:
+        print(f"Warning: Could not connect to MI8 service: {e}")
+        mi8_client = None
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """Cleanup on shutdown"""
+    global mi8_client
+    if mi8_client:
+        try:
+            mi8_client.close()
+            print("Closed MI8 gRPC connection")
+        except:
+            pass
 
 # Routes
 @app.get("/")
@@ -304,12 +331,9 @@ async def get_aggregated_offers(
         
         # Step 3: Fetch city scores in parallel
         city_scores = {}
-        if unique_cities:
+        if unique_cities and mi8_client:
             try:
-                mi8_client = MI8Client()
-                mi8_client.connect()
-                
-                # Define function to fetch city score
+                # Define function to fetch city score using the global client
                 def fetch_city_score(city):
                     try:
                         return (city, mi8_client.get_city_score(city))
@@ -330,15 +354,9 @@ async def get_aggregated_offers(
                     for city, score in results:
                         if score:
                             city_scores[city] = score
-                
-                # Close MI8 client
-                try:
-                    mi8_client.close()
-                except:
-                    pass
                     
             except Exception as e:
-                print(f"MI8 service unavailable: {str(e)}")
+                print(f"MI8 service error: {str(e)}")
         
         # Step 4: Assemble final response with cached city scores
         enriched_offers = []
@@ -372,10 +390,12 @@ async def get_aggregated_offers(
 @app.get("/news")
 def get_latest_news(limit: int = 10):
     """Get latest news from MI8 service"""
+    if not mi8_client:
+        raise HTTPException(status_code=503, detail="MI8 service is not available")
+    
     try:
-        with MI8Client() as client:
-            news = client.get_latest_news(limit=limit)
-            return {"news": news, "count": len(news)}
+        news = mi8_client.get_latest_news(limit=limit)
+        return {"news": news, "count": len(news)}
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
 
@@ -383,10 +403,12 @@ def get_latest_news(limit: int = 10):
 @app.get("/news/city/{city}")
 def get_news_by_city(city: str, limit: int = 10):
     """Get latest news for a specific city from MI8 service"""
+    if not mi8_client:
+        raise HTTPException(status_code=503, detail="MI8 service is not available")
+    
     try:
-        with MI8Client() as client:
-            news = client.get_latest_news_in_city(city=city, limit=limit)
-            return {"city": city, "news": news, "count": len(news)}
+        news = mi8_client.get_latest_news_in_city(city=city, limit=limit)
+        return {"city": city, "news": news, "count": len(news)}
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
 
@@ -394,17 +416,19 @@ def get_news_by_city(city: str, limit: int = 10):
 @app.post("/news")
 def create_news(news: news_dto.CreateNewsDto):
     """Create a new news item in MI8 service"""
+    if not mi8_client:
+        raise HTTPException(status_code=503, detail="MI8 service is not available")
+    
     try:
-        with MI8Client() as client:
-            result = client.create_news(
-                name=news.name,
-                source=news.source,
-                date=news.date,
-                tags=news.tags,
-                city=news.city,
-                country=news.country
-            )
-            return result
+        result = mi8_client.create_news(
+            name=news.name,
+            source=news.source,
+            date=news.date,
+            tags=news.tags,
+            city=news.city,
+            country=news.country
+        )
+        return result
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
 
@@ -412,12 +436,14 @@ def create_news(news: news_dto.CreateNewsDto):
 @app.get("/city-score/{city}")
 def get_city_score(city: str):
     """Get the score for a specific city from MI8 service"""
+    if not mi8_client:
+        raise HTTPException(status_code=503, detail="MI8 service is not available")
+    
     try:
-        with MI8Client() as client:
-            score = client.get_city_score(city=city)
-            if score is None:
-                raise HTTPException(status_code=404, detail=f"No score found for city: {city}")
-            return score
+        score = mi8_client.get_city_score(city=city)
+        if score is None:
+            raise HTTPException(status_code=404, detail=f"No score found for city: {city}")
+        return score
     except HTTPException:
         raise
     except Exception as e:
@@ -427,10 +453,12 @@ def get_city_score(city: str):
 @app.get("/top-cities")
 def get_top_cities(limit: int = 10):
     """Get the top cities by score from MI8 service"""
+    if not mi8_client:
+        raise HTTPException(status_code=503, detail="MI8 service is not available")
+    
     try:
-        with MI8Client() as client:
-            cities = client.get_top_cities(limit=limit)
-            return {"cities": cities, "count": len(cities)}
+        cities = mi8_client.get_top_cities(limit=limit)
+        return {"cities": cities, "count": len(cities)}
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
 
