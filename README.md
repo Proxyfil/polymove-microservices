@@ -90,20 +90,39 @@ docker compose up -d --build
 
 ### Run Tests
 
+The test suite is now modular and can run tests individually or all together:
+
 ```bash
-bash tests.sh
+# Run all tests (sequential)
+./run-tests.sh
+
+# Run all tests in parallel (faster)
+./run-tests.sh --parallel
+
+# Run individual test suites
+./tests/test-health.sh              # Health checks only
+./tests/test-internship.sh          # Internship service tests
+./tests/test-mi8-grpc.sh           # MI8 gRPC tests
+./tests/test-mi8-persistence.sh    # Redis persistence tests
+./tests/test-colporteur.sh         # Colporteur integration
+./tests/test-city-scoring.sh       # City scoring system
 ```
 
-Test suite includes:
-- Health checks
-- Student/offer creation
-- Internship registration (matching/non-matching domains)
-- News retrieval (global and by city)
-- News creation
-- Redis persistence verification
-- Colporteur integration
+See [tests/README.md](tests/README.md) for detailed test documentation.
 
-**Expected output:** 28 passing tests
+**Test Coverage:** 35 tests across 6 test suites
+- Health checks (2 tests)
+- Internship service (9 tests)
+- MI8 gRPC service (10 tests)
+- MI8 persistence (3 tests)
+- Colporteur integration (3 tests)
+- City scoring system (7 tests)
+
+**Benefits of modular tests:**
+- ⚡ Faster execution with parallel mode
+- 🎯 Run only the tests you need
+- 📦 Better organization and maintainability
+- 🔍 Easier debugging of failures
 
 ### Stop Services
 

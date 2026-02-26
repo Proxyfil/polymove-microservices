@@ -471,17 +471,22 @@ echo ""
 echo -e "${YELLOW}Step 13: City Scoring System Tests${NC}"
 echo "----------------------------------------"
 
+# Create unique city names for this test run to avoid score accumulation
+TEST_RUN=$(date +%s)
+TEST_CITY1="TestCity${TEST_RUN}_1"
+TEST_CITY2="TestCity${TEST_RUN}_2"
+
 # Create news with positive tags
-echo "Creating news with innovation tag for TestCity1..."
+echo "Creating news with innovation tag for ${TEST_CITY1}..."
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 INNOVATION_NEWS=$(curl -s -X POST "$POLYTECH_URL/news" \
     -H "Content-Type: application/json" \
     -d "{
-        \"name\": \"TestCity1 Innovation Hub Launches\",
+        \"name\": \"${TEST_CITY1} Innovation Hub Launches\",
         \"source\": \"Tech Times\",
         \"date\": \"$TIMESTAMP\",
         \"tags\": [\"innovation\"],
-        \"city\": \"TestCity1\",
+        \"city\": \"${TEST_CITY1}\",
         \"country\": \"TestCountry\"
     }")
 
@@ -494,8 +499,8 @@ fi
 
 # Check city score
 sleep 1
-echo "Checking TestCity1 score..."
-CITY_SCORE=$(curl -s "$POLYTECH_URL/city-score/TestCity1")
+echo "Checking ${TEST_CITY1} score..."
+CITY_SCORE=$(curl -s "$POLYTECH_URL/city-score/${TEST_CITY1}")
 SAFETY=$(echo "$CITY_SCORE" | jq -r '.safety' 2>/dev/null)
 ECONOMY=$(echo "$CITY_SCORE" | jq -r '.economy' 2>/dev/null)
 QOL=$(echo "$CITY_SCORE" | jq -r '.quality_of_life' 2>/dev/null)
@@ -509,15 +514,15 @@ else
 fi
 
 # Create news with negative tags
-echo "Creating news with crime tag for TestCity2..."
+echo "Creating news with crime tag for ${TEST_CITY2}..."
 CRIME_NEWS=$(curl -s -X POST "$POLYTECH_URL/news" \
     -H "Content-Type: application/json" \
     -d "{
-        \"name\": \"TestCity2 Crime Incident\",
+        \"name\": \"${TEST_CITY2} Crime Incident\",
         \"source\": \"News Daily\",
         \"date\": \"$TIMESTAMP\",
         \"tags\": [\"crime\"],
-        \"city\": \"TestCity2\",
+        \"city\": \"${TEST_CITY2}\",
         \"country\": \"TestCountry\"
     }")
 
@@ -530,7 +535,7 @@ fi
 
 # Check city score with negative impact
 sleep 1
-CITY2_SCORE=$(curl -s "$POLYTECH_URL/city-score/TestCity2")
+CITY2_SCORE=$(curl -s "$POLYTECH_URL/city-score/${TEST_CITY2}")
 SAFETY2=$(echo "$CITY2_SCORE" | jq -r '.safety' 2>/dev/null)
 ECONOMY2=$(echo "$CITY2_SCORE" | jq -r '.economy' 2>/dev/null)
 QOL2=$(echo "$CITY2_SCORE" | jq -r '.quality_of_life' 2>/dev/null)
@@ -594,8 +599,8 @@ echo -e "  After Restart: $AFTER_COUNT"
 echo -e "  After Colporteur: $COLPORTEUR_COUNT"
 echo ""
 echo -e "${YELLOW}City Scoring System:${NC}"
-echo -e "  TestCity1 (Innovation): Safety=$SAFETY, Economy=$ECONOMY, QoL=$QOL, Culture=$CULTURE"
-echo -e "  TestCity2 (Crime): Safety=$SAFETY2, Economy=$ECONOMY2, QoL=$QOL2, Culture=$CULTURE2"
+echo -e "  ${TEST_CITY1} (Innovation): Safety=$SAFETY, Economy=$ECONOMY, QoL=$QOL, Culture=$CULTURE"
+echo -e "  ${TEST_CITY2} (Crime): Safety=$SAFETY2, Economy=$ECONOMY2, QoL=$QOL2, Culture=$CULTURE2"
 echo -e "  Top City: $FIRST_CITY (Total: $FIRST_TOTAL)"
 echo ""
 echo -e "${GREEN}All tests completed!${NC}"

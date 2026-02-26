@@ -35,6 +35,7 @@ func main() {
 	router.POST("/offer", handlers.CreateOffer)
 	router.GET("/offer/:id", handlers.GetOffers)
 	router.GET("/offer", handlers.GetOffers)
+	router.GET("/offers", handlers.GetOffers) // Plural alias for API gateway
 	router.PUT("/offer/:id", handlers.UpdateOffer)
 	router.DELETE("/offer/:id", handlers.DeleteOffer)
 

@@ -2,11 +2,14 @@ from fastapi import FastAPI, HTTPException
 import psycopg2
 import os
 import httpx
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from dto import student as student_dto
 from dto import internship as internship_dto
 from dto import news as news_dto
 from models import student
 from clients.mi8_client import MI8Client
+from typing import Optional
 
 global connection
 
@@ -241,6 +244,128 @@ def get_internship(id: int):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# API Gateway / Aggregation endpoints
+@app.get("/offer")
+async def get_aggregated_offers(
+    limit: Optional[int] = 10,
+    city: Optional[str] = None,
+    domain: Optional[str] = None
+):
+    """
+    API Gateway endpoint - Aggregates offers from Erasmumu with city scores from MI8
+    
+    Query Parameters:
+    - limit: Maximum number of offers to return (default: 10)
+    - city: Filter offers by city
+    - domain: Filter offers by domain
+    
+    Returns enriched offers with city scores
+    """
+    erasmumu_url = os.getenv("ERASMUMU_URL", "http://erasmumu-service:8080")
+    
+    try:
+        # Step 1: Fetch offers from Erasmumu service
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            # Build query parameters for Erasmumu
+            params = {}
+            if city:
+                params['city'] = city
+            if domain:
+                params['domain'] = domain
+            
+            try:
+                response = await client.get(f"{erasmumu_url}/offers", params=params)
+                response.raise_for_status()
+                offers_data = response.json()
+            except httpx.TimeoutException:
+                raise HTTPException(status_code=504, detail="Erasmumu service timeout")
+            except httpx.RequestError as e:
+                raise HTTPException(status_code=503, detail=f"Erasmumu service unavailable: {str(e)}")
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code == 404:
+                    offers_data = []
+                else:
+                    raise HTTPException(status_code=e.response.status_code, detail=f"Erasmumu error: {e.response.text}")
+        
+        # Handle empty offers list
+        if not offers_data or (isinstance(offers_data, list) and len(offers_data) == 0):
+            return {"offers": [], "count": 0}
+        
+        # Limit the offers first
+        limited_offers = offers_data[:limit]
+        
+        # Step 2: Collect unique cities from offers
+        unique_cities = set()
+        for offer in limited_offers:
+            if offer.get("city"):
+                unique_cities.add(offer["city"])
+        
+        # Step 3: Fetch city scores in parallel
+        city_scores = {}
+        if unique_cities:
+            try:
+                mi8_client = MI8Client()
+                mi8_client.connect()
+                
+                # Define function to fetch city score
+                def fetch_city_score(city):
+                    try:
+                        return (city, mi8_client.get_city_score(city))
+                    except Exception as e:
+                        print(f"No score available for city {city}: {str(e)}")
+                        return (city, None)
+                
+                # Use ThreadPoolExecutor to make parallel calls
+                with ThreadPoolExecutor(max_workers=min(len(unique_cities), 10)) as executor:
+                    # Run all city score requests in parallel
+                    loop = asyncio.get_event_loop()
+                    results = await loop.run_in_executor(
+                        None,
+                        lambda: list(executor.map(fetch_city_score, unique_cities))
+                    )
+                    
+                    # Build city scores dictionary
+                    for city, score in results:
+                        if score:
+                            city_scores[city] = score
+                
+                # Close MI8 client
+                try:
+                    mi8_client.close()
+                except:
+                    pass
+                    
+            except Exception as e:
+                print(f"MI8 service unavailable: {str(e)}")
+        
+        # Step 4: Assemble final response with cached city scores
+        enriched_offers = []
+        for offer in limited_offers:
+            enriched_offer = {
+                "id": offer.get("id"),
+                "title": offer.get("title"),
+                "link": offer.get("link"),
+                "city": offer.get("city"),
+                "domain": offer.get("domain"),
+                "salary": offer.get("salary"),
+                "startDate": offer.get("startDate"),
+                "endDate": offer.get("endDate"),
+                "available": offer.get("available"),
+                "cityScore": city_scores.get(offer.get("city"))
+            }
+            enriched_offers.append(enriched_offer)
+        
+        return {
+            "offers": enriched_offers,
+            "count": len(enriched_offers)
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
 
 # MI8 News endpoints
