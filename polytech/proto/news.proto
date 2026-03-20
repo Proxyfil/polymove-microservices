@@ -70,6 +70,24 @@ message GetTopCitiesResponse {
     repeated CityScore cities = 1;
 }
 
+// City offer stats message
+message CityStats {
+    string city = 1;
+    int32 total_offers = 2;
+    map<string, int32> offers_by_domain = 3;
+    string last_offer_date = 4;
+}
+
+// Request to get city offer stats
+message GetCityStatsRequest {
+    string city = 1;
+}
+
+// Response containing city offer stats
+message GetCityStatsResponse {
+    CityStats stats = 1;
+}
+
 // NewsService definition
 service NewsService {
     rpc GetLatestNews(GetLatestNewsRequest) returns (NewsListResponse);
@@ -77,4 +95,5 @@ service NewsService {
     rpc CreateNews(CreateNewsRequest) returns (CreateNewsResponse);
     rpc GetCityScore(GetCityScoreRequest) returns (GetCityScoreResponse);
     rpc GetTopCities(GetTopCitiesRequest) returns (GetTopCitiesResponse);
+    rpc GetCityStats(GetCityStatsRequest) returns (GetCityStatsResponse);
 }

@@ -40,6 +40,8 @@ services:
       MI8_HOST: "mi8-service:50051"
       RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672"
       STUDENT_REGISTERED_QUEUE: "student.registered"
+      OFFER_CREATED_QUEUE: "offer.created.polytech"
+      OFFER_CREATED_EXCHANGE: "offer.created"
 
   laposte-service:
     container_name: laposte-service
@@ -56,6 +58,8 @@ services:
     environment:
       RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672"
       STUDENT_REGISTERED_QUEUE: "student.registered"
+      OFFER_CREATED_QUEUE: "offer.created.laposte"
+      OFFER_CREATED_EXCHANGE: "offer.created"
 
   mongodb:
     image: mongo:7-jammy
@@ -75,6 +79,7 @@ services:
     restart: unless-stopped
     depends_on:
       - mongodb
+      - rabbitmq
     build:
       context: erasmumu
       dockerfile: Dockerfile
@@ -85,6 +90,8 @@ services:
     environment:
       MONGODB_URI: "mongodb://mongodb:27017"
       PORT: "8080"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672"
+      OFFER_CREATED_EXCHANGE: "offer.created"
 
   mi8-service:
     container_name: mi8-service
@@ -104,6 +111,8 @@ services:
       REDIS_URL: "redis://redis:6379"
       RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672"
       NEWS_CREATED_QUEUE: "news.created"
+      OFFER_CREATED_QUEUE: "offer.created.mi8"
+      OFFER_CREATED_EXCHANGE: "offer.created"
 
   rabbitmq:
     container_name: polymove-rabbitmq

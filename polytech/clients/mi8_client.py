@@ -191,6 +191,36 @@ class MI8Client:
             })
         
         return cities
+
+    def get_city_stats(self, city: str) -> Optional[dict]:
+        """
+        Get offer-related city stats for a specific city from MI8.
+
+        Args:
+            city: City name
+
+        Returns:
+            City stats dictionary or None if not found
+        """
+        if not self.stub:
+            self.connect()
+
+        try:
+            request = news_pb2.GetCityStatsRequest(city=city)
+            response = self.stub.GetCityStats(request)
+
+            if response.stats:
+                return {
+                    "city": response.stats.city,
+                    "totalOffers": response.stats.total_offers,
+                    "offersByDomain": dict(response.stats.offers_by_domain),
+                    "lastOfferDate": response.stats.last_offer_date,
+                }
+            return None
+        except grpc.RpcError as e:
+            if e.code() == grpc.StatusCode.NOT_FOUND:
+                return None
+            raise
     
     def __enter__(self):
         """Context manager entry"""

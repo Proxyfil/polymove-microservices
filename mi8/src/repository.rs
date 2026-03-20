@@ -1,4 +1,4 @@
-use crate::proto::news::{CityScore, News};
+use crate::proto::news::{CityScore, CityStats, News};
 use redis::AsyncCommands;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -25,6 +25,14 @@ pub struct CityScoreData {
     pub last_updated: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct CityStatsData {
+    pub city: String,
+    pub total_offers: i32,
+    pub offers_by_domain: HashMap<String, i32>,
+    pub last_offer_date: String,
+}
+
 impl From<CityScoreData> for CityScore {
     fn from(data: CityScoreData) -> Self {
         CityScore {
@@ -35,6 +43,17 @@ impl From<CityScoreData> for CityScore {
             quality_of_life: data.quality_of_life,
             culture: data.culture,
             last_updated: data.last_updated,
+        }
+    }
+}
+
+impl From<CityStatsData> for CityStats {
+    fn from(data: CityStatsData) -> Self {
+        CityStats {
+            city: data.city,
+            total_offers: data.total_offers,
+            offers_by_domain: data.offers_by_domain,
+            last_offer_date: data.last_offer_date,
         }
     }
 }
@@ -72,6 +91,8 @@ pub trait NewsRepository: Send + Sync {
     fn create_news(&self, news: News) -> Result<(), String>;
     fn get_city_score(&self, city: &str) -> Option<CityScore>;
     fn get_top_cities(&self, limit: usize) -> Vec<CityScore>;
+    fn increment_city_offer_stats(&self, city: &str, domain: &str, offer_date: &str) -> Result<(), String>;
+    fn get_city_stats(&self, city: &str) -> Option<CityStats>;
 }
 
 /// Calculate score impact from news tags
@@ -135,6 +156,7 @@ fn calculate_score_impact(tags: &[String]) -> (i32, i32, i32, i32) {
 pub struct ArrayNewsRepository {
     news: Arc<Mutex<Vec<News>>>,
     city_scores: Arc<Mutex<HashMap<String, CityScoreData>>>,
+    city_stats: Arc<Mutex<HashMap<String, CityStatsData>>>,
 }
 
 impl ArrayNewsRepository {
@@ -210,6 +232,7 @@ impl ArrayNewsRepository {
         ArrayNewsRepository { 
             news: Arc::new(Mutex::new(news)),
             city_scores: Arc::new(Mutex::new(HashMap::new())),
+            city_stats: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -283,6 +306,34 @@ impl NewsRepository for ArrayNewsRepository {
         });
         
         cities.into_iter().take(limit).map(|s| s.into()).collect()
+    }
+
+    fn increment_city_offer_stats(&self, city: &str, domain: &str, offer_date: &str) -> Result<(), String> {
+        let mut stats = self
+            .city_stats
+            .lock()
+            .map_err(|e| format!("Failed to acquire lock: {}", e))?;
+
+        let city_key = city.to_lowercase();
+        let entry = stats.entry(city_key).or_insert(CityStatsData {
+            city: city.to_string(),
+            total_offers: 0,
+            offers_by_domain: HashMap::new(),
+            last_offer_date: offer_date.to_string(),
+        });
+
+        entry.total_offers += 1;
+        let domain_key = domain.to_lowercase();
+        *entry.offers_by_domain.entry(domain_key).or_insert(0) += 1;
+        entry.last_offer_date = offer_date.to_string();
+
+        Ok(())
+    }
+
+    fn get_city_stats(&self, city: &str) -> Option<CityStats> {
+        let stats = self.city_stats.lock().ok()?;
+        let city_key = city.to_lowercase();
+        stats.get(&city_key).cloned().map(|s| s.into())
     }
 }
 
@@ -512,6 +563,67 @@ impl NewsRepository for RedisNewsRepository {
                 }
                 
                 result
+            })
+        })
+    }
+
+    fn increment_city_offer_stats(&self, city: &str, domain: &str, offer_date: &str) -> Result<(), String> {
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(async {
+                let mut conn = self
+                    .get_connection()
+                    .await
+                    .map_err(|e| format!("Redis connection failed: {}", e))?;
+
+                let key = format!("city_stats:{}", city.to_lowercase());
+                let existing: Option<String> = conn.get(&key).await.ok().flatten();
+
+                let mut stats = if let Some(json) = existing {
+                    serde_json::from_str::<CityStatsData>(&json).unwrap_or(CityStatsData {
+                        city: city.to_string(),
+                        total_offers: 0,
+                        offers_by_domain: HashMap::new(),
+                        last_offer_date: offer_date.to_string(),
+                    })
+                } else {
+                    CityStatsData {
+                        city: city.to_string(),
+                        total_offers: 0,
+                        offers_by_domain: HashMap::new(),
+                        last_offer_date: offer_date.to_string(),
+                    }
+                };
+
+                stats.total_offers += 1;
+                let domain_key = domain.to_lowercase();
+                *stats.offers_by_domain.entry(domain_key).or_insert(0) += 1;
+                stats.last_offer_date = offer_date.to_string();
+
+                let json = serde_json::to_string(&stats)
+                    .map_err(|e| format!("Failed to serialize city stats: {}", e))?;
+
+                conn.set::<_, _, ()>(&key, json)
+                    .await
+                    .map_err(|e| format!("Failed to store city stats: {}", e))?;
+
+                Ok(())
+            })
+        })
+    }
+
+    fn get_city_stats(&self, city: &str) -> Option<CityStats> {
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(async {
+                let mut conn = match self.get_connection().await {
+                    Ok(c) => c,
+                    Err(_) => return None,
+                };
+
+                let key = format!("city_stats:{}", city.to_lowercase());
+                let json: Option<String> = conn.get(&key).await.ok().flatten();
+
+                json.and_then(|value| serde_json::from_str::<CityStatsData>(&value).ok())
+                    .map(|data| data.into())
             })
         })
     }

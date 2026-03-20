@@ -5,6 +5,7 @@ import httpx
 import asyncio
 import json
 import pika
+import aio_pika
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from dto import student as student_dto
@@ -16,9 +17,11 @@ from typing import Optional
 
 global connection
 global mi8_client
+global offer_created_consumer_task
 
 # Initialize global MI8 client (will be connected at startup)
 mi8_client = None
+offer_created_consumer_task = None
 
 def init_db(connection):
     """Initialize the database connection and create tables if they don't exist"""
@@ -39,6 +42,18 @@ def init_db(connection):
         offer_id VARCHAR(255) NOT NULL,
         status VARCHAR(50) NOT NULL,
         message TEXT,
+        FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+    )""")
+
+    # Create notifications table
+    cursor.execute("""CREATE TABLE IF NOT EXISTS notifications (
+        id SERIAL PRIMARY KEY,
+        student_id INTEGER NOT NULL,
+        type VARCHAR(50) NOT NULL,
+        offer_id VARCHAR(255) NOT NULL,
+        message TEXT NOT NULL,
+        is_read BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
         FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
     )""")
     
@@ -87,10 +102,78 @@ def publish_student_registered_event(student_id: int, firstname: str, name: str,
     )
     connection.close()
 
+
+async def consume_offer_created_events():
+    """Consume offer.created events and create notifications for matching students."""
+    rabbitmq_url = os.getenv("RABBITMQ_URL", "amqp://guest:guest@rabbitmq:5672")
+    queue_name = os.getenv("OFFER_CREATED_QUEUE", "offer.created.polytech")
+    exchange_name = os.getenv("OFFER_CREATED_EXCHANGE", "offer.created")
+
+    while True:
+        try:
+            amqp_connection = await aio_pika.connect_robust(rabbitmq_url)
+            channel = await amqp_connection.channel()
+            await channel.set_qos(prefetch_count=20)
+            exchange = await channel.declare_exchange(
+                exchange_name,
+                aio_pika.ExchangeType.FANOUT,
+                durable=True,
+            )
+            queue = await channel.declare_queue(queue_name, durable=True)
+            await queue.bind(exchange)
+
+            print(
+                f"Polytech consumer subscribed to exchange '{exchange_name}' "
+                f"via queue '{queue_name}' at {rabbitmq_url}"
+            )
+
+            async with queue.iterator() as queue_iter:
+                async for message in queue_iter:
+                    async with message.process(requeue=False):
+                        try:
+                            payload = json.loads(message.body.decode("utf-8"))
+
+                            offer_id = payload.get("offerId")
+                            offer_title = payload.get("title") or "New offer"
+                            offer_city = payload.get("city") or "Unknown city"
+                            offer_domain = payload.get("domain")
+
+                            if not offer_id or not offer_domain:
+                                raise ValueError("Missing required offer.created fields")
+
+                            cursor = connection.cursor()
+                            cursor.execute(
+                                "SELECT id FROM students WHERE LOWER(domain) = LOWER(%s)",
+                                (offer_domain,)
+                            )
+                            matching_students = cursor.fetchall()
+
+                            for student_row in matching_students:
+                                student_id = student_row[0]
+                                notification_message = (
+                                    f"New offer available in your domain ({offer_domain}): "
+                                    f"{offer_title} in {offer_city}"
+                                )
+                                cursor.execute(
+                                    """
+                                    INSERT INTO notifications (student_id, type, offer_id, message, is_read)
+                                    VALUES (%s, %s, %s, %s, FALSE)
+                                    """,
+                                    (student_id, "new_offer", offer_id, notification_message)
+                                )
+
+                            connection.commit()
+                        except Exception as consumer_error:
+                            print(f"Invalid offer.created event ignored: {consumer_error}")
+        except Exception as err:
+            print(f"Polytech offer.created consumer error: {err}. Retrying in 3 seconds...")
+            await asyncio.sleep(3)
+
 @app.on_event("startup")
 async def startup_event():
     """Initialize services on startup"""
     global mi8_client
+    global offer_created_consumer_task
     try:
         mi8_client = MI8Client()
         mi8_client.connect()
@@ -99,15 +182,25 @@ async def startup_event():
         print(f"Warning: Could not connect to MI8 service: {e}")
         mi8_client = None
 
+    offer_created_consumer_task = asyncio.create_task(consume_offer_created_events())
+
 @app.on_event("shutdown")
 async def shutdown_event():
     """Cleanup on shutdown"""
     global mi8_client
+    global offer_created_consumer_task
     if mi8_client:
         try:
             mi8_client.close()
             print("Closed MI8 gRPC connection")
         except:
+            pass
+
+    if offer_created_consumer_task:
+        offer_created_consumer_task.cancel()
+        try:
+            await offer_created_consumer_task
+        except asyncio.CancelledError:
             pass
 
 # Routes
@@ -464,6 +557,68 @@ async def get_recommended_offers(
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
 
+@app.get("/students/{student_id}/notifications")
+def get_student_notifications(student_id: int):
+    """Get all notifications for a student."""
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT id FROM students WHERE id = %s", (student_id,))
+        existing_student = cursor.fetchone()
+
+        if not existing_student:
+            raise HTTPException(status_code=404, detail="Student not found")
+
+        cursor.execute(
+            """
+            SELECT id, student_id, type, offer_id, message, is_read, created_at
+            FROM notifications
+            WHERE student_id = %s
+            ORDER BY created_at DESC, id DESC
+            """,
+            (student_id,)
+        )
+        notifications = cursor.fetchall()
+
+        data = []
+        for n in notifications:
+            data.append({
+                "id": n[0],
+                "studentId": n[1],
+                "type": n[2],
+                "offerId": n[3],
+                "message": n[4],
+                "read": n[5],
+                "createdAt": n[6].isoformat() if n[6] else None,
+            })
+
+        return {"notifications": data, "count": len(data)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.put("/notifications/{notification_id}/read")
+def mark_notification_as_read(notification_id: int):
+    """Mark one notification as read."""
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            "UPDATE notifications SET is_read = TRUE WHERE id = %s",
+            (notification_id,)
+        )
+        connection.commit()
+
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Notification not found")
+
+        return {"message": "Notification marked as read", "notificationId": notification_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # API Gateway / Aggregation endpoints
 @app.get("/offer")
 async def get_aggregated_offers(
@@ -654,6 +809,23 @@ def get_top_cities(limit: int = 10):
     try:
         cities = mi8_client.get_top_cities(limit=limit)
         return {"cities": cities, "count": len(cities)}
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
+
+
+@app.get("/city-stats/{city}")
+def get_city_stats(city: str):
+    """Get offer-related city stats from MI8 service."""
+    if not mi8_client:
+        raise HTTPException(status_code=503, detail="MI8 service is not available")
+
+    try:
+        stats = mi8_client.get_city_stats(city=city)
+        if stats is None:
+            raise HTTPException(status_code=404, detail=f"No city stats found for city: {city}")
+        return stats
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
 

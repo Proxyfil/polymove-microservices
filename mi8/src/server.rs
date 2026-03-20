@@ -3,6 +3,7 @@ use tonic::{Request, Response, Status};
 use crate::proto::news::news_service_server::NewsService;
 use crate::proto::news::{
     CreateNewsRequest, CreateNewsResponse, GetCityScoreRequest, GetCityScoreResponse,
+    GetCityStatsRequest, GetCityStatsResponse,
     GetLatestNewsInCityRequest, GetLatestNewsRequest, GetTopCitiesRequest,
     GetTopCitiesResponse, NewsListResponse,
 };
@@ -114,5 +115,21 @@ impl<R: NewsRepository + 'static> NewsService for NewsServiceImpl<R> {
         
         let cities = self.repository.get_top_cities(limit);
         Ok(Response::new(GetTopCitiesResponse { cities }))
+    }
+
+    async fn get_city_stats(
+        &self,
+        request: Request<GetCityStatsRequest>,
+    ) -> Result<Response<GetCityStatsResponse>, Status> {
+        let req = request.into_inner();
+
+        if req.city.is_empty() {
+            return Err(Status::invalid_argument("City cannot be empty"));
+        }
+
+        match self.repository.get_city_stats(&req.city) {
+            Some(stats) => Ok(Response::new(GetCityStatsResponse { stats: Some(stats) })),
+            None => Err(Status::not_found(format!("No city stats found for city: {}", req.city))),
+        }
     }
 }

@@ -71,6 +71,10 @@ if [ "$PARALLEL" = true ]; then
     # Run La Poste test
     bash "$SCRIPT_DIR/test-laposte.sh" > /tmp/test-laposte.log 2>&1
     EXIT_LAPOSTE=$?
+
+    # Run offer.created flow test
+    bash "$SCRIPT_DIR/test-offer-created-flow.sh" > /tmp/test-offer-created-flow.log 2>&1
+    EXIT_OFFER_CREATED=$?
     
     # Display all outputs
     cat /tmp/test-health.log
@@ -80,6 +84,7 @@ if [ "$PARALLEL" = true ]; then
     cat /tmp/test-colporteur.log
     cat /tmp/test-city-scoring.log
     cat /tmp/test-laposte.log
+    cat /tmp/test-offer-created-flow.log
     
     # Clean up log files
     rm -f /tmp/test-*.log
@@ -93,6 +98,7 @@ if [ "$PARALLEL" = true ]; then
     [ $EXIT_COLPORTEUR -eq 0 ] && echo -e "${GREEN}✓${NC} Colporteur tests passed" || echo -e "${RED}✗${NC} Colporteur tests failed"
     [ $EXIT_SCORING -eq 0 ] && echo -e "${GREEN}✓${NC} City scoring tests passed" || echo -e "${RED}✗${NC} City scoring tests failed"
     [ $EXIT_LAPOSTE -eq 0 ] && echo -e "${GREEN}✓${NC} La Poste tests passed" || echo -e "${RED}✗${NC} La Poste tests failed"
+    [ $EXIT_OFFER_CREATED -eq 0 ] && echo -e "${GREEN}✓${NC} Offer created flow tests passed" || echo -e "${RED}✗${NC} Offer created flow tests failed"
     
 else
     echo -e "${YELLOW}Running tests sequentially...${NC}"
@@ -106,6 +112,7 @@ else
     bash "$SCRIPT_DIR/test-colporteur.sh"
     bash "$SCRIPT_DIR/test-city-scoring.sh"
     bash "$SCRIPT_DIR/test-laposte.sh"
+    bash "$SCRIPT_DIR/test-offer-created-flow.sh"
 fi
 
 echo ""

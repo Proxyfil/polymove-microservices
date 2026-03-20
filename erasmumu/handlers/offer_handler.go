@@ -2,16 +2,92 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
+	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"erasmumu/database"
 	"erasmumu/models"
 
 	"github.com/gin-gonic/gin"
+	amqp "github.com/rabbitmq/amqp091-go"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
+
+type OfferCreatedEvent struct {
+	OfferID   string  `json:"offerId"`
+	Title     string  `json:"title"`
+	City      string  `json:"city"`
+	Domain    string  `json:"domain"`
+	Salary    float64 `json:"salary"`
+	CreatedAt string  `json:"createdAt"`
+}
+
+func publishOfferCreatedEvent(offer models.Offer) error {
+	rabbitmqURL := os.Getenv("RABBITMQ_URL")
+	if rabbitmqURL == "" {
+		rabbitmqURL = "amqp://guest:guest@rabbitmq:5672"
+	}
+
+	exchangeName := os.Getenv("OFFER_CREATED_EXCHANGE")
+	if exchangeName == "" {
+		exchangeName = "offer.created"
+	}
+
+	connection, err := amqp.Dial(rabbitmqURL)
+	if err != nil {
+		return err
+	}
+	defer connection.Close()
+
+	channel, err := connection.Channel()
+	if err != nil {
+		return err
+	}
+	defer channel.Close()
+
+	err = channel.ExchangeDeclare(
+		exchangeName,
+		"fanout",
+		true,
+		false,
+		false,
+		false,
+		nil,
+	)
+	if err != nil {
+		return err
+	}
+
+	payload := OfferCreatedEvent{
+		OfferID:   offer.ID.Hex(),
+		Title:     offer.Title,
+		City:      offer.City,
+		Domain:    offer.Domain,
+		Salary:    offer.Salary,
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+
+	return channel.Publish(
+		exchangeName,
+		"",
+		false,
+		false,
+		amqp.Publishing{
+			ContentType:  "application/json",
+			DeliveryMode: amqp.Persistent,
+			Body:         body,
+		},
+	)
+}
 
 // CreateOffer creates a new offer
 func CreateOffer(c *gin.Context) {
@@ -41,6 +117,10 @@ func CreateOffer(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create offer"})
 		return
+	}
+
+	if err := publishOfferCreatedEvent(offer); err != nil {
+		log.Printf("Warning: failed to publish offer.created for offer %s: %v", offer.ID.Hex(), err)
 	}
 
 	c.JSON(http.StatusCreated, offer)
