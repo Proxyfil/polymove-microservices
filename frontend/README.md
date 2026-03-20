@@ -14,11 +14,18 @@ Modern SvelteKit frontend application for the PolyMove internship platform.
 ### 2. 👤 Student Dashboard
 - Simple student login (enter student ID)
 - View personalized profile
+- Notification center for new matching offers
 - Get AI-powered offer recommendations based on student's domain
 - Sort recommendations by different city scores
 - Persistent login with localStorage
 
-### 3. 📝 Internship Application
+### 3. 📬 La Poste Preferences
+- Dedicated settings page for notification preferences
+- Fetch current subscriber settings from La Poste
+- Update channel/contact/domain and enable/disable notifications
+- Unsubscribe with one click
+
+### 4. 📝 Internship Application
 - One-click application to internships
 - Real-time approval/rejection status
 - Domain matching validation
@@ -64,7 +71,9 @@ frontend/
 │   │   ├── +layout.svelte          # Main layout with navigation
 │   │   ├── +page.svelte            # Offers Explorer page
 │   │   └── dashboard/
-│   │       └── +page.svelte        # Student Dashboard page
+│   │       ├── +page.svelte        # Student Dashboard page
+│   │       └── settings/
+│   │           └── +page.svelte    # La Poste preferences page
 │   ├── lib/
 │   │   └── components/
 │   │       ├── Filters.svelte       # Filter controls
@@ -72,6 +81,8 @@ frontend/
 │   │       ├── CityScores.svelte    # City scores visualization
 │   │       ├── CityNews.svelte      # City news display
 │   │       ├── StudentLogin.svelte  # Login form
+│   │       ├── NotificationCenter.svelte # Student notifications
+│   │       ├── LaPostePreferences.svelte # Preferences editor
 │   │       └── RecommendedOffers.svelte  # Personalized offers
 │   ├── app.html                    # HTML template
 │   └── app.css                     # Global styles
@@ -92,6 +103,11 @@ The frontend communicates with the Polytech API Gateway through a Vite proxy:
 - `GET /students/:id/recommended-offers` - Get personalized recommendations
 - `GET /student/:id` - Get student profile
 - `POST /internship` - Apply for internship
+- `GET /students/:id/notifications` - Get student notifications
+- `PUT /notifications/:id/read` - Mark notification as read
+- `GET /subscribers/:studentId` - Get La Poste preferences
+- `PUT /subscribers/:studentId` - Update La Poste preferences
+- `DELETE /subscribers/:studentId` - Unsubscribe from La Poste notifications
 
 ## Features in Detail
 

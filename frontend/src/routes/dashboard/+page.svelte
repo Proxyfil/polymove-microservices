@@ -3,6 +3,7 @@
 	import { writable } from 'svelte/store';
 	import StudentLogin from '$lib/components/StudentLogin.svelte';
 	import RecommendedOffers from '$lib/components/RecommendedOffers.svelte';
+	import NotificationCenter from '$lib/components/NotificationCenter.svelte';
 
 	const studentId = writable(null);
 	let student = null;
@@ -72,11 +73,16 @@
 						<strong>Student ID:</strong> {student.id}
 					</p>
 				</div>
-				<button class="btn btn-danger" on:click={handleLogout}>
-					Logout
-				</button>
+				<div style="display: flex; gap: 0.75rem;">
+					<a class="btn btn-primary" href="/dashboard/settings">Preferences</a>
+					<button class="btn btn-danger" on:click={handleLogout}>
+						Logout
+					</button>
+				</div>
 			</div>
 		</div>
+
+		<NotificationCenter studentId={$studentId} />
 
 		<RecommendedOffers studentId={$studentId} />
 	{/if}

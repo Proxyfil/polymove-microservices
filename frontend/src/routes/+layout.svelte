@@ -14,6 +14,9 @@
 				<a href="/dashboard" class:active={$page.url.pathname === '/dashboard'} style="text-decoration: none; color: {$page.url.pathname === '/dashboard' ? 'var(--primary-color)' : 'var(--text-secondary)'}; font-weight: 500;">
 					My Dashboard
 				</a>
+				<a href="/dashboard/settings" class:active={$page.url.pathname === '/dashboard/settings'} style="text-decoration: none; color: {$page.url.pathname === '/dashboard/settings' ? 'var(--primary-color)' : 'var(--text-secondary)'}; font-weight: 500;">
+					Preferences
+				</a>
 			</div>
 		</div>
 	</div>
