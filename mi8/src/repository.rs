@@ -131,6 +131,7 @@ fn calculate_score_impact(tags: &[String]) -> (i32, i32, i32, i32) {
 }
 
 /// In-memory array-based implementation of NewsRepository
+#[derive(Clone)]
 pub struct ArrayNewsRepository {
     news: Arc<Mutex<Vec<News>>>,
     city_scores: Arc<Mutex<HashMap<String, CityScoreData>>>,
@@ -286,6 +287,7 @@ impl NewsRepository for ArrayNewsRepository {
 }
 
 /// Redis-based implementation of NewsRepository using sorted sets
+#[derive(Clone)]
 pub struct RedisNewsRepository {
     client: redis::Client,
 }

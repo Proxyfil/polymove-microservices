@@ -72,6 +72,7 @@ services:
     restart: unless-stopped
     depends_on:
       - redis
+      - rabbitmq
     build:
       context: mi8
       dockerfile: Dockerfile
@@ -82,6 +83,18 @@ services:
     environment:
       PORT: "50051"
       REDIS_URL: "redis://redis:6379"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672"
+      NEWS_CREATED_QUEUE: "news.created"
+
+  rabbitmq:
+    container_name: polymove-rabbitmq
+    image: rabbitmq:3-management-alpine
+    restart: unless-stopped
+    networks:
+      - polymove-network
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
 
   redis:
     container_name: mi8-redis
@@ -102,9 +115,10 @@ services:
     networks:
       - polymove-network
     environment:
-      MI8_HOST: "mi8-service:50051"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672"
+      NEWS_CREATED_QUEUE: "news.created"
     depends_on:
-      - mi8-service
+      - rabbitmq
     profiles:
       - tools  # Only run when explicitly specified
 

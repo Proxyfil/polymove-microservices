@@ -26,7 +26,7 @@ A microservices architecture for managing international student mobility, intern
 
 - **HTTP/REST**: Polytech ↔ Erasmumu
 - **gRPC**: Polytech → MI8
-- **gRPC**: Colporteur → MI8
+- **RabbitMQ queue (`news.created`)**: Colporteur → MI8
 
 ## Features
 
@@ -63,7 +63,9 @@ POST /news - Create news
 
 ### Colporteur
 
-News feeding tool that sends sample news to MI8 via gRPC (TypeScript/Node.js):
+News feeding tool that publishes sample `news.created` events to RabbitMQ (TypeScript/Node.js).
+
+MI8 consumes `news.created`, stores news in Redis, and updates city scores.
 
 ```bash
 docker compose --profile tools run --rm colporteur
@@ -138,6 +140,8 @@ docker compose down -v
 - Polytech: http://localhost:8080
 - Erasmumu: http://localhost:8081
 - MI8 gRPC: localhost:50051
+- RabbitMQ AMQP: localhost:5672
+- RabbitMQ UI: http://localhost:15672
 - PostgreSQL: localhost:5432
 - MongoDB: localhost:27017
 - Redis: localhost:6379

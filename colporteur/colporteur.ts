@@ -1,26 +1,11 @@
 #!/usr/bin/env node
 /**
- * Colporteur - News feeding script for MI8 service
- * 
- * This script connects to MI8 via gRPC and sends news items.
+ * Colporteur - News event publisher
+ *
+ * This script publishes news.created events to RabbitMQ.
  */
 
-import * as grpc from '@grpc/grpc-js';
-import * as protoLoader from '@grpc/proto-loader';
-import * as path from 'path';
-
-// Load proto file - adjust path based on whether running from dist or root
-const PROTO_PATH = path.join(__dirname, '..', 'proto', 'news.proto');
-
-const packageDefinition = protoLoader.loadSync(PROTO_PATH, {
-  keepCase: true,
-  longs: String,
-  enums: String,
-  defaults: true,
-  oneofs: true,
-});
-
-const newsProto = grpc.loadPackageDefinition(packageDefinition).news as any;
+import amqp from 'amqplib';
 
 interface NewsItem {
   name: string;
@@ -52,45 +37,42 @@ function createNewsItem(
 }
 
 /**
- * Send news items to MI8 service
+ * Publish news items to RabbitMQ queue
  */
-async function sendNews(mi8Host: string, newsItems: NewsItem[]): Promise<void> {
-  console.log(`Connecting to MI8 at ${mi8Host}...`);
+async function publishNews(amqpUrl: string, queueName: string, newsItems: NewsItem[]): Promise<void> {
+  console.log(`Connecting to RabbitMQ at ${amqpUrl}...`);
 
-  const client = new newsProto.NewsService(
-    mi8Host,
-    grpc.credentials.createInsecure()
-  );
+  const connection = await amqp.connect(amqpUrl);
+  const channel = await connection.createChannel();
 
-  const sendPromises = newsItems.map((news) => {
-    return new Promise<void>((resolve, reject) => {
-      client.CreateNews({ news }, (error: any, response: any) => {
-        if (error) {
-          console.log(`✗ gRPC Error sending ${news.name}: ${error.message}`);
-          resolve(); // Don't reject, continue with other items
-        } else if (response.success) {
-          console.log(`✓ Successfully sent: ${news.name}`);
-          resolve();
-        } else {
-          console.log(`✗ Failed to send ${news.name}: ${response.message}`);
-          resolve();
-        }
-      });
+  await channel.assertQueue(queueName, { durable: true });
+  console.log(`Publishing to queue: ${queueName}`);
+
+  for (const news of newsItems) {
+    const payload = Buffer.from(JSON.stringify(news));
+    const sent = channel.sendToQueue(queueName, payload, {
+      persistent: true,
+      contentType: 'application/json',
     });
-  });
 
-  await Promise.all(sendPromises);
-  
-  // Close the client
-  client.close();
+    if (sent) {
+      console.log(`✓ Published: ${news.name}`);
+    } else {
+      console.log(`⚠ Buffered by broker client (backpressure): ${news.name}`);
+    }
+  }
+
+  await channel.close();
+  await connection.close();
 }
 
 /**
  * Main function
  */
 async function main(): Promise<void> {
-  // Get MI8 host from environment or use default
-  const mi8Host = process.env.MI8_HOST || 'localhost:50051';
+  // Get broker settings from environment
+  const amqpUrl = process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
+  const queueName = process.env.NEWS_CREATED_QUEUE || 'news.created';
 
   console.log('='.repeat(60));
   console.log('Colporteur - News Feed Script');
@@ -138,9 +120,9 @@ async function main(): Promise<void> {
   console.log(`\nPreparing to send ${newsItems.length} news items...`);
   
   try {
-    await sendNews(mi8Host, newsItems);
+    await publishNews(amqpUrl, queueName, newsItems);
     console.log('\n' + '='.repeat(60));
-    console.log(`Colporteur completed. Sent ${newsItems.length} news items.`);
+    console.log(`Colporteur completed. Published ${newsItems.length} events.`);
     console.log('='.repeat(60));
   } catch (error) {
     console.error('Error:', error);
