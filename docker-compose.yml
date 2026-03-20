@@ -22,6 +22,7 @@ services:
     depends_on: 
       - postgres
       - mi8-service
+      - rabbitmq
     build:
       context: polytech
       dockerfile: Dockerfile
@@ -37,6 +38,24 @@ services:
       POSTGRES_PORT: "${POSTGRES_PORT:-5432}"
       ERASMUMU_URL: "http://erasmumu-service:8080"
       MI8_HOST: "mi8-service:50051"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672"
+      STUDENT_REGISTERED_QUEUE: "student.registered"
+
+  laposte-service:
+    container_name: laposte-service
+    restart: unless-stopped
+    depends_on:
+      - rabbitmq
+    build:
+      context: laposte
+      dockerfile: Dockerfile
+    networks:
+      - polymove-network
+    ports:
+      - "127.0.0.1:8082:8080"
+    environment:
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672"
+      STUDENT_REGISTERED_QUEUE: "student.registered"
 
   mongodb:
     image: mongo:7-jammy

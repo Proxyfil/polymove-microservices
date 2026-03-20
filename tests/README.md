@@ -15,6 +15,7 @@ The tests are organized into separate files for better maintainability and faste
 - **`test-mi8-persistence.sh`** - MI8 Redis persistence tests (Step 11)
 - **`test-colporteur.sh`** - Colporteur integration tests (Step 12)
 - **`test-city-scoring.sh`** - City scoring system tests (Step 13)
+- **`test-laposte.sh`** - La Poste event-driven integration tests (Steps 14-15)
 - **`run-all-tests.sh`** - Main test runner (runs all tests)
 
 ## Running Tests
@@ -53,15 +54,19 @@ Run specific test suites independently:
 
 # City scoring system
 ./tests/test-city-scoring.sh
+
+# La Poste event flow
+./tests/test-laposte.sh
 ```
 
 ## Test Coverage
 
-### Total: 35 Tests
+### Total: 40 Tests
 
-1. **Health Checks** (2 tests)
+1. **Health Checks** (3 tests)
    - Polytech service health
    - Erasmumu service health
+   - La Poste service health
 
 2. **Internship Service** (9 tests)
    - Student creation
@@ -94,6 +99,13 @@ Run specific test suites independently:
    - Top cities endpoint
    - Score sorting validation
    - 404 handling
+
+7. **La Poste Integration** (5 tests)
+   - Student registration publishes event
+   - Subscriber auto-creation from `student.registered`
+   - Subscriber preference update
+   - Subscriber delete/unsubscribe
+   - Deleted subscriber returns 404
 
 ## Benefits of Modular Tests
 

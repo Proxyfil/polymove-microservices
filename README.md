@@ -22,11 +22,17 @@ A microservices architecture for managing international student mobility, intern
    - News aggregation and filtering
    - Database: Redis (persistent storage)
 
+4. **La Poste Service** (Python/FastAPI)
+  - Student subscriber registry for notifications
+  - Consumes `student.registered` events from RabbitMQ
+  - Exposes REST API to manage notification preferences
+
 ### Communication
 
 - **HTTP/REST**: Polytech ↔ Erasmumu
 - **gRPC**: Polytech → MI8
 - **RabbitMQ queue (`news.created`)**: Colporteur → MI8
+- **RabbitMQ queue (`student.registered`)**: Polytech → La Poste
 
 ## Features
 
@@ -73,6 +79,20 @@ docker compose --profile tools run --rm colporteur
 
 Sends news from Barcelona, Amsterdam, Tokyo, New York, and Singapore.
 
+### La Poste
+
+Notification preference service that listens to student registration events.
+
+- Polytech publishes `student.registered` after `POST /student`
+- La Poste consumes the event and creates a subscriber profile
+
+**Endpoints:**
+```bash
+GET /subscribers/{studentId}    - Get subscriber preferences
+PUT /subscribers/{studentId}    - Update preferences (channel/contact/enabled/domain)
+DELETE /subscribers/{studentId} - Unsubscribe from notifications
+```
+
 ## Quick Start
 
 ### Prerequisites
@@ -108,17 +128,19 @@ The test suite is now modular and can run tests individually or all together:
 ./tests/test-mi8-persistence.sh    # Redis persistence tests
 ./tests/test-colporteur.sh         # Colporteur integration
 ./tests/test-city-scoring.sh       # City scoring system
+./tests/test-laposte.sh            # La Poste event-driven flow
 ```
 
 See [tests/README.md](tests/README.md) for detailed test documentation.
 
-**Test Coverage:** 35 tests across 6 test suites
-- Health checks (2 tests)
+**Test Coverage:** 40 tests across 7 test suites
+- Health checks (3 tests)
 - Internship service (9 tests)
 - MI8 gRPC service (10 tests)
 - MI8 persistence (3 tests)
 - Colporteur integration (3 tests)
 - City scoring system (7 tests)
+- La Poste integration (5 tests)
 
 **Benefits of modular tests:**
 - ⚡ Faster execution with parallel mode
@@ -140,6 +162,7 @@ docker compose down -v
 - Polytech: http://localhost:8080
 - Erasmumu: http://localhost:8081
 - MI8 gRPC: localhost:50051
+- La Poste: http://localhost:8082
 - RabbitMQ AMQP: localhost:5672
 - RabbitMQ UI: http://localhost:15672
 - PostgreSQL: localhost:5432

@@ -3,7 +3,10 @@ import psycopg2
 import os
 import httpx
 import asyncio
+import json
+import pika
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from dto import student as student_dto
 from dto import internship as internship_dto
 from dto import news as news_dto
@@ -58,6 +61,32 @@ except Exception as e:
 
 app = FastAPI(title="Polytech API", version="1.0.0")
 
+
+def publish_student_registered_event(student_id: int, firstname: str, name: str, domain: str):
+    """Publish student.registered event to RabbitMQ queue."""
+    rabbitmq_url = os.getenv("RABBITMQ_URL", "amqp://guest:guest@rabbitmq:5672")
+    queue_name = os.getenv("STUDENT_REGISTERED_QUEUE", "student.registered")
+
+    full_name = f"{(firstname or '').strip()} {(name or '').strip()}".strip()
+    event_payload = {
+        "studentId": student_id,
+        "name": full_name,
+        "domain": domain,
+        "createdAt": datetime.now(timezone.utc).isoformat(),
+    }
+
+    parameters = pika.URLParameters(rabbitmq_url)
+    connection = pika.BlockingConnection(parameters)
+    channel = connection.channel()
+    channel.queue_declare(queue=queue_name, durable=True)
+    channel.basic_publish(
+        exchange="",
+        routing_key=queue_name,
+        body=json.dumps(event_payload),
+        properties=pika.BasicProperties(delivery_mode=2, content_type="application/json"),
+    )
+    connection.close()
+
 @app.on_event("startup")
 async def startup_event():
     """Initialize services on startup"""
@@ -98,7 +127,7 @@ def health_check_db():
     """Database health check endpoint"""
     return {"service": "postgresql", "status": "healthy" if connection else "unhealthy"}
 
-@app.post("/student")
+@app.post("/student", status_code=201)
 def create_student(student: student_dto.CreateStudentDto): 
     """Create a new student"""
     try:
@@ -106,6 +135,17 @@ def create_student(student: student_dto.CreateStudentDto):
         cursor.execute("INSERT INTO students (name, firstname, domain) VALUES (%s, %s, %s) RETURNING id", (student.name, student.firstname, student.domain))
         student_id = cursor.fetchone()[0]
         connection.commit()
+
+        try:
+            publish_student_registered_event(
+                student_id=student_id,
+                firstname=student.firstname,
+                name=student.name,
+                domain=student.domain,
+            )
+        except Exception as publish_error:
+            print(f"Warning: failed to publish student.registered event for student {student_id}: {publish_error}")
+
         return {"message": "Student created successfully", "student_id": student_id}
     except Exception as e: 
         return {"error": str(e)}

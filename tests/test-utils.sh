@@ -11,6 +11,7 @@ export NC='\033[0m' # No Color
 export POLYTECH_URL="http://localhost:8080"
 export ERASMUMU_URL="http://localhost:8081"
 export MI8_URL="http://localhost:50051"
+export LAPOSTE_URL="http://localhost:8082"
 
 # Function to print test results
 print_result() {

@@ -16,5 +16,9 @@ print_result $? "Polytech service is healthy"
 curl -s "$ERASMUMU_URL/health" > /dev/null 2>&1
 print_result $? "Erasmumu service is healthy"
 
+# Check La Poste health
+curl -s "$LAPOSTE_URL/health" > /dev/null 2>&1
+print_result $? "La Poste service is healthy"
+
 echo ""
 echo -e "${GREEN}Health checks completed!${NC}"
