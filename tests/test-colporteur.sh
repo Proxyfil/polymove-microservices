@@ -20,17 +20,23 @@ sleep 2
 AFTER_COLPORTEUR=$(curl -s "$POLYTECH_URL/news?limit=100")
 COLPORTEUR_COUNT=$(echo "$AFTER_COLPORTEUR" | jq -r '.count' 2>/dev/null)
 
+# The news might have already been added in a previous run, so we check for specific news
+# rather than just count increase
+BARCELONA_NEWS=$(echo "$AFTER_COLPORTEUR" | jq -r '.news[] | select(.city == "Barcelona") | .name' 2>/dev/null | head -1)
+AMSTERDAM_NEWS=$(echo "$AFTER_COLPORTEUR" | jq -r '.news[] | select(.city == "Amsterdam") | .name' 2>/dev/null | head -1)
+
 if [ "$COLPORTEUR_COUNT" -gt "$BEFORE_COUNT" ]; then
     print_result 0 "Colporteur successfully added news (count increased from $BEFORE_COUNT to $COLPORTEUR_COUNT)"
+elif [ -n "$BARCELONA_NEWS" ] && [ -n "$AMSTERDAM_NEWS" ]; then
+    print_result 0 "Colporteur news already present (Barcelona and Amsterdam news found, count: $COLPORTEUR_COUNT)"
 else
-    print_result 1 "Colporteur did not add news (count stayed at $COLPORTEUR_COUNT)"
+    print_result 1 "Colporteur did not add news and no expected news found"
 fi
 
 # Verify specific Colporteur news exists
 echo "Verifying Colporteur added specific news..."
 
 # Check for Barcelona news
-BARCELONA_NEWS=$(echo "$AFTER_COLPORTEUR" | jq -r '.news[] | select(.city == "Barcelona") | .name' 2>/dev/null | head -1)
 if [ -n "$BARCELONA_NEWS" ]; then
     print_result 0 "Colporteur news from Barcelona found: $BARCELONA_NEWS"
 else
@@ -38,7 +44,6 @@ else
 fi
 
 # Check for Amsterdam news
-AMSTERDAM_NEWS=$(echo "$AFTER_COLPORTEUR" | jq -r '.news[] | select(.city == "Amsterdam") | .name' 2>/dev/null | head -1)
 if [ -n "$AMSTERDAM_NEWS" ]; then
     print_result 0 "Colporteur news from Amsterdam found: $AMSTERDAM_NEWS"
 else

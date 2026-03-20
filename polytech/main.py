@@ -205,6 +205,9 @@ async def create_internship(request: internship_dto.CreateInternshipDto):
                 if response.status_code == 404:
                     raise HTTPException(status_code=404, detail="Offer not found")
                 
+                if response.status_code == 400:
+                    raise HTTPException(status_code=404, detail="Offer not found")
+                
                 if response.status_code != 200:
                     raise HTTPException(status_code=500, detail="Failed to fetch offer from Erasmumu")
                 
@@ -271,6 +274,154 @@ def get_internship(id: int):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# Personalized Recommendations
+@app.get("/students/{student_id}/recommended-offers")
+async def get_recommended_offers(
+    student_id: int,
+    limit: Optional[int] = 5,
+    sort_by: Optional[str] = None
+):
+    """
+    Get personalized offer recommendations for a student
+    
+    Path Parameters:
+    - student_id: Student ID
+    
+    Query Parameters:
+    - limit: Maximum number of offers to return (default: 5)
+    - sort_by: Score category to sort by (safety, economy, quality_of_life, culture)
+    
+    Returns student profile with enriched and sorted offers
+    """
+    try:
+        # Step 1: Retrieve student from database
+        cursor = connection.cursor()
+        cursor.execute("SELECT id, name, firstname, domain FROM students WHERE id = %s", (student_id,))
+        student = cursor.fetchone()
+        
+        if not student:
+            raise HTTPException(status_code=404, detail="Student not found")
+        
+        student_data = {
+            "id": student[0],
+            "name": student[1],
+            "firstname": student[2],
+            "domain": student[3]
+        }
+        
+        # Step 2: Fetch offers matching student's domain from Erasmumu
+        erasmumu_url = os.getenv("ERASMUMU_URL", "http://erasmumu-service:8080")
+        
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            try:
+                response = await client.get(f"{erasmumu_url}/offers", params={"domain": student_data["domain"]})
+                response.raise_for_status()
+                offers_data = response.json()
+            except httpx.TimeoutException:
+                raise HTTPException(status_code=504, detail="Erasmumu service timeout")
+            except httpx.RequestError as e:
+                raise HTTPException(status_code=503, detail=f"Erasmumu service unavailable: {str(e)}")
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code == 404:
+                    offers_data = []
+                else:
+                    raise HTTPException(status_code=e.response.status_code, detail=f"Erasmumu error: {e.response.text}")
+        
+        if not offers_data:
+            return {
+                "student": student_data,
+                "offers": [],
+                "count": 0
+            }
+        
+        # Step 3: Collect unique cities for parallel MI8 enrichment
+        unique_cities = set()
+        for offer in offers_data:
+            if offer.get("city"):
+                unique_cities.add(offer["city"])
+        
+        # Fetch city scores and news in parallel
+        city_scores = {}
+        city_news = {}
+        
+        if unique_cities and mi8_client:
+            try:
+                # Define functions to fetch data
+                def fetch_city_data(city):
+                    try:
+                        score = mi8_client.get_city_score(city)
+                        news = mi8_client.get_latest_news_in_city(city, limit=3)
+                        return (city, score, news)
+                    except Exception as e:
+                        print(f"Error fetching data for city {city}: {str(e)}")
+                        return (city, None, [])
+                
+                # Use ThreadPoolExecutor for parallel calls
+                with ThreadPoolExecutor(max_workers=min(len(unique_cities), 10)) as executor:
+                    loop = asyncio.get_event_loop()
+                    results = await loop.run_in_executor(
+                        None,
+                        lambda: list(executor.map(fetch_city_data, unique_cities))
+                    )
+                    
+                    for city, score, news in results:
+                        if score:
+                            city_scores[city] = score
+                        if news:
+                            city_news[city] = news
+                    
+            except Exception as e:
+                print(f"MI8 service error: {str(e)}")
+        
+        # Step 4: Enrich offers with MI8 data
+        enriched_offers = []
+        for offer in offers_data:
+            city = offer.get("city")
+            enriched_offer = {
+                "id": offer.get("id"),
+                "title": offer.get("title"),
+                "link": offer.get("link"),
+                "city": city,
+                "domain": offer.get("domain"),
+                "salary": offer.get("salary"),
+                "startDate": offer.get("startDate"),
+                "endDate": offer.get("endDate"),
+                "available": offer.get("available"),
+                "cityScore": city_scores.get(city),
+                "cityNews": city_news.get(city, [])
+            }
+            enriched_offers.append(enriched_offer)
+        
+        # Step 5: Sort offers if sort_by parameter is provided
+        if sort_by:
+            valid_sort_fields = ["safety", "economy", "quality_of_life", "culture"]
+            if sort_by not in valid_sort_fields:
+                raise HTTPException(
+                    status_code=400, 
+                    detail=f"Invalid sort_by parameter. Must be one of: {', '.join(valid_sort_fields)}"
+                )
+            
+            # Sort by the specified score (descending), offers without scores go last
+            enriched_offers.sort(
+                key=lambda x: x.get("cityScore", {}).get(sort_by, -1) if x.get("cityScore") else -1,
+                reverse=True
+            )
+        
+        # Step 6: Limit results
+        limited_offers = enriched_offers[:limit]
+        
+        return {
+            "student": student_data,
+            "offers": limited_offers,
+            "count": len(limited_offers)
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
 
 
 # API Gateway / Aggregation endpoints
@@ -430,7 +581,11 @@ def create_news(news: news_dto.CreateNewsDto):
         )
         return result
     except Exception as e:
-        raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {str(e)}")
+        error_msg = str(e)
+        # Handle gRPC INVALID_ARGUMENT errors as 400 Bad Request
+        if "INVALID_ARGUMENT" in error_msg or "cannot be empty" in error_msg:
+            raise HTTPException(status_code=400, detail=f"Invalid request: {error_msg}")
+        raise HTTPException(status_code=503, detail=f"Could not connect to MI8 service: {error_msg}")
 
 
 @app.get("/city-score/{city}")
